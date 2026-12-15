@@ -8,7 +8,7 @@ java {
 }
 
 micronaut {
-    version = "5.2.9"
+    version = "5.2.10"
     runtime("jetty")
 }
 
