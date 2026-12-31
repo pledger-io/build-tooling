@@ -1,152 +1,104 @@
 const {app, BrowserWindow} = require('electron');
-const fs = require('fs');
-const console = require("node:console");
-const appBasePath = process.cwd();
+const {spawn} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const {createServer} = require('node:net');
+const {setTimeout: delay} = require('node:timers/promises');
 
-function createDirectory(directory) {
-    if (!fs.existsSync(directory)) {
-        console.debug(`Creating directory: ${directory}`);
-        fs.mkdirSync(directory, { recursive: true }) || console.error(`Failed to create directory: ${directory}`);
+const resources = path.join(__dirname, 'resources');
+const server = app.isPackaged
+    ? path.join(process.resourcesPath, 'server')
+    : path.resolve(__dirname, '../../../build/native/nativeCompile');
+const host = '127.0.0.1';
+const port = 8080;
+const origin = `http://${host}:${port}`;
+let backend;
+let mainWindow;
+let quitting = false;
+
+function stopBackend() {
+    if (backend && !backend.killed && backend.exitCode === null) {
+        backend.kill();
     }
 }
 
-function BackendServer(serverPath, storagePath) {
-    let serverHandle;
-    let loggingStream;
-
-    console.debug('--------------------------------------------------');
-    console.debug('Setting up the backend server, with locations:');
-    console.debug(`  root:\t\t ${serverPath}`);
-    console.debug(`  storage:\t ${storagePath}`);
-    console.debug(`  log:\t\t ${serverPath}/logging`);
-    console.debug('--------------------------------------------------');
-
-    const prepareServer = () => {
-        try {
-            createDirectory(`${storagePath}`);
-            createDirectory(`${storagePath}/logs`);
-            loggingStream = fs.createWriteStream(`${storagePath}/logs/server.log`);
-            fs.copyFileSync(`${serverPath}/rsa-2048bit-key-pair.pem`, `${storagePath}/rsa-2048bit-key-pair.pem`);
-        } catch (error) {
-            console.error(`Error preparing server: ${error}`);
-        }
-    }
-
-    const libSeparator = process.platform === 'win32' ? ';' : ':';
-    return {
-        start: function () {
-            try {
-                prepareServer();
-                serverHandle = require('child_process')
-                    .spawn('java',
-                        [
-                            '-cp', `${serverPath}/core/*${libSeparator}${serverPath}/libs/*`,
-                            `-Dmicronaut.application.storage.location=${storagePath}`,
-                            'com.jongsoft.finance.Pledger'
-                        ],
-                        {
-                            cwd: appBasePath + '/server',
-                            env: {
-                                MICRONAUT_ENVIRONMENTS: 'h2,jpa',
-                                MICRONAUT_SERVER_HOST: '0.0.0.0',
-                                SINGLE_USER_ENABLED: 'true',
-                            }
-                        });
-                serverHandle.stdout.on('data', (chunk) => loggingStream.write(chunk))
-                serverHandle.stderr.on('data', (chunk) => loggingStream.write(chunk))
-                return true
-            } catch (error) {
-                return false
-            }
-        },
-        terminate: function () {
-            if (!serverHandle) {
-                console.log('Server shutdown requested, but not yet started.')
-                return
-            }
-
-            console.debug('Shutdown of backend application.')
-            if (!serverHandle.kill()) {
-                console.warn('Failed to terminate the backend server gracefully.')
-            }
-            console.debug('Backend server terminated.')
-        }
-    }
+function showFailure(error) {
+    if (quitting || !mainWindow || mainWindow.isDestroyed()) return;
+    console.error(error);
+    quitting = true;
+    stopBackend();
+    mainWindow.loadFile(path.join(resources, 'failed.html'));
+    setTimeout(() => app.quit(), 5000);
 }
 
-function FrontEnd(resourcePath) {
-    window = new BrowserWindow({
+function startBackend() {
+    const storage = path.join(app.getPath('userData'), 'storage');
+    const logs = path.join(storage, 'logs');
+    fs.mkdirSync(logs, {recursive: true});
+    const log = fs.openSync(path.join(logs, 'server.log'), 'w');
+    try {
+        backend = spawn(path.join(server, 'pledger-application.exe'), [], {
+            cwd: server,
+            windowsHide: true,
+            stdio: ['ignore', log, log],
+            env: {
+                ...process.env,
+                MICRONAUT_APPLICATION_STORAGE_LOCATION: storage,
+                MICRONAUT_ENVIRONMENTS: 'h2,jpa',
+                MICRONAUT_SERVER_HOST: host,
+                MICRONAUT_SERVER_PORT: String(port),
+                SINGLE_USER_ENABLED: 'true'
+            }
+        });
+    } finally {
+        fs.closeSync(log);
+    }
+    backend.once('error', showFailure);
+    backend.once('exit', code => showFailure(new Error(`Backend exited with code ${code}`)));
+}
+
+async function start() {
+    mainWindow = new BrowserWindow({
         title: 'Pledger.io: Personal Finance Manager',
         width: 1300,
         height: 900,
         autoHideMenuBar: true,
         center: true,
-        icon: `${resourcePath}/icon.png`
-    })
+        icon: path.join(resources, 'icon.png')
+    });
+    mainWindow.on('closed', () => { mainWindow = null; });
+    await mainWindow.loadFile(path.join(resources, 'index.html'));
+    // Refuse to open an unrelated service already listening on the desktop port.
+    await new Promise((resolve, reject) => {
+        const probe = createServer();
+        probe.once('error', reject);
+        probe.listen(port, host, () => probe.close(resolve));
+    });
+    if (quitting) return;
 
-    console.debug('Starting front-end browser locations:');
-    console.debug(`  resources: ${resourcePath}`);
-    console.debug('--------------------------------------------------');
-
-    return {
-        displayApplication: () => window.loadURL('http://localhost:8080/ui/dashboard'),
-        loadingScreen: () => window.loadFile(`${resourcePath}/index.html`),
-        errorScreen: () => window.loadFile(`${resourcePath}/failed.html`),
-        onClose: (callback) => window.on('close', callback),
+    startBackend();
+    for (let attempt = 0; attempt < 100 && !quitting; attempt++) {
+        const response = await fetch(origin + '/health', {signal: AbortSignal.timeout(1000)})
+            .catch(() => null);
+        if (response?.ok && !quitting) {
+            return mainWindow.loadURL(origin + '/ui/dashboard');
+        }
+        await delay(500);
     }
+    if (!quitting) throw new Error('Backend startup timed out');
 }
 
-async function waitOnBackend() {
-    const requestPromise = require('minimal-request-promise');
-    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-    console.log('Waiting for server to start.');
-    const requestOptions = {
-        method: 'GET',
-        hostname: 'localhost',
-        port: 8080,
-        path: '/ui/login',
-        protocol: 'http:',
-    }
-
-    for (let i = 0; i < 10; i++) {
-        try {
-            const response = await requestPromise(requestOptions)
-            return response.statusCode === 200
-        } catch (error) {
-            console.debug(`Backend not yet ready after attempt ${i + 1}`);
-            await delay(5000)
-        }
-    }
-
-    return false;
+if (!app.requestSingleInstanceLock()) {
+    app.quit();
+} else {
+    app.on('second-instance', () => {
+        if (mainWindow?.isMinimized()) mainWindow.restore();
+        mainWindow?.focus();
+    });
+    app.on('window-all-closed', () => app.quit());
+    app.on('before-quit', () => {
+        quitting = true;
+        stopBackend();
+    });
+    app.whenReady().then(start).catch(showFailure);
 }
-
-app.whenReady()
-    .then(async () => {
-        const basePath = process.cwd()
-
-        const serverControl = BackendServer(`${basePath}/server`, `${app.getPath('appData')}/${app.getName()}/storage/`)
-        const frontEndControl = FrontEnd(`${basePath}/resources`)
-
-        frontEndControl.onClose(() => serverControl.terminate())
-        frontEndControl.loadingScreen()
-
-        if (serverControl.start() && await waitOnBackend()) {
-            frontEndControl.displayApplication()
-        } else {
-            console.error('Failed to launch the server, terminating the application.')
-            frontEndControl.errorScreen()
-            setTimeout(() => {
-                serverControl.terminate()
-                app.quit()
-            }, 1500)
-        }
-    })
-
-// termination hook required for OSx
-app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
-        app.quit()
-    }
-});

@@ -24,11 +24,12 @@ LABEL \
 # Install required packages
 #RUN microdnf install findutils
 
-# Expose the volumen mappings
+# Persist the signing key with the application storage
 VOLUME ["/opt/storage/db"]
 VOLUME ["/opt/storage/upload"]
 VOLUME ["/opt/storage/logs"]
 VOLUME ["/opt/storage/vector_stores"]
+VOLUME ["/opt/storage"]
 
 EXPOSE 8080
 
@@ -38,7 +39,6 @@ RUN mkdir -p /opt/pledger/bin && mkdir -p /opt/pledger/lib
 WORKDIR /opt/pledger
 
 # Setup application in the container
-COPY ../src/main/rsa-2048bit-key-pair.pem /opt/storage/
 COPY ../src/main/bash/runner /opt/pledger/runner
 COPY --from=builder /opt/pledger/bin/* /opt/pledger/bin/
 COPY --from=builder /opt/pledger/lib/*.jar /opt/pledger/lib/

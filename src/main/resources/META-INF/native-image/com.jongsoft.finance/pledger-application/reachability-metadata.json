@@ -1,0 +1,14 @@
+{
+  "reflection": [
+    {
+      "type": "ai.djl.huggingface.tokenizers.jni.CharSpan",
+      "jniAccessible": true,
+      "methods": [{ "name": "<init>", "parameterTypes": ["int", "int"] }]
+    },
+    { "type": "ai.onnxruntime.OnnxValue", "jniAccessible": true },
+    { "type": "ai.onnxruntime.TensorInfo", "jniAccessible": true, "allDeclaredConstructors": true },
+    { "type": "ai.onnxruntime.OnnxTensor", "jniAccessible": true, "allDeclaredConstructors": true },
+    { "type": "ai.onnxruntime.NodeInfo", "jniAccessible": true, "allDeclaredConstructors": true },
+    { "type": "ai.onnxruntime.OrtException", "jniAccessible": true, "allDeclaredConstructors": true }
+  ]
+}
