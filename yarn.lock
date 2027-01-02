@@ -699,10 +699,10 @@ electron-publish@26.18.0:
     lazy-val "^1.0.5"
     mime "^2.5.2"
 
-electron@45.8.2:
-  version "45.8.2"
-  resolved "https://registry.yarnpkg.com/electron/-/electron-45.8.2.tgz#4a3445ff86fce5bfe84e99ecf10d94edc6e5fa84"
-  integrity sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==
+electron@45.8.3:
+  version "45.8.3"
+  resolved "https://registry.yarnpkg.com/electron/-/electron-45.8.3.tgz#61c7ba9fb35ff7374c8accfade411e351c0c88aa"
+  integrity sha512-Vw6IddBVwV6xCBpdLPOl7aPUUhLI7ZWbA7733YU1TXKj16d2tJ+5/6IsRA9K37Y9JtHNDE7NRn6ufcHYH8KrtA==
   dependencies:
     "@electron-internal/extract-zip" "^1.0.1"
     "@electron/get" "^5.0.0"
